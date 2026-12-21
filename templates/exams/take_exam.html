@@ -1,0 +1,857 @@
+
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ exam.title }} | ProctorIQ</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+
+    <style>
+        body {
+            background: #0f172a;
+            color: #f8fafc;
+            font-family: Arial, sans-serif;
+        }
+
+        header {
+            background: #1e293b;
+            padding: 16px 24px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            border-bottom: 1px solid #334155;
+        }
+
+        .brand {
+            color: #60a5fa;
+            font-size: 24px;
+            font-weight: bold;
+        }
+
+        main {
+            max-width: 1500px;
+            margin: auto;
+            padding: 24px;
+        }
+
+        .panel {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .muted {
+            color: #94a3b8;
+        }
+
+        .question {
+            display: none;
+        }
+
+        .question.active {
+            display: block;
+        }
+
+        .question-text {
+            font-size: 20px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+        }
+
+        .option {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: #0f172a;
+            border: 1px solid #475569;
+            border-radius: 8px;
+            padding: 14px;
+            margin: 10px 0;
+            cursor: pointer;
+        }
+
+        .option:hover,
+        .option:has(input:checked) {
+            border-color: #60a5fa;
+            background: #172554;
+        }
+
+        .option input {
+            accent-color: #3b82f6;
+            width: 18px;
+            height: 18px;
+            flex-shrink: 0;
+        }
+
+        .question-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+            gap: 8px;
+        }
+
+        .question-number {
+            background: #334155;
+            color: white;
+            border: 2px solid transparent;
+            border-radius: 7px;
+            height: 40px;
+            font-weight: 600;
+        }
+
+        .answered {
+            background: #15803d;
+        }
+
+        .review {
+            background: #7c3aed;
+        }
+
+        .current {
+            border-color: #60a5fa;
+        }
+
+        .video-wrap {
+            position: relative;
+            background: #020617;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        #webcam {
+            width: 100%;
+            display: block;
+        }
+
+        #faceCanvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        #camAlert {
+            color: #fca5a5;
+            margin-top: 10px;
+        }
+
+        #timer {
+            font-size: 22px;
+            font-weight: bold;
+        }
+
+        progress {
+            width: 100%;
+            height: 10px;
+            accent-color: #22c55e;
+        }
+
+        #riskBar {
+            accent-color: #ef4444;
+        }
+
+        @media (max-width: 768px) {
+            main {
+                padding: 12px;
+            }
+
+            header {
+                padding: 12px;
+            }
+
+            .panel {
+                padding: 15px;
+            }
+
+            .brand {
+                font-size: 19px;
+            }
+
+            .question-text {
+                font-size: 17px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<header class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+    <span class="brand">
+        <i class="bi bi-shield-check"></i> ProctorIQ
+    </span>
+
+    <span>
+        <i class="bi bi-clock"></i>
+        <span id="timer">00:00</span>
+    </span>
+
+    <span>
+        <i class="bi bi-person-circle"></i>
+        {{ user.username }}
+    </span>
+</header>
+
+<main>
+    <section class="panel">
+        <h3>{{ exam.title }}</h3>
+
+        <p class="muted">
+            {{ exam.subject }} |
+            {{ exam.get_difficulty_display }} |
+            {{ exam.duration_minutes }} Minutes |
+            {{ questions|length }} Questions
+        </p>
+
+        <div class="d-flex justify-content-between mb-2">
+            <span>Exam Progress</span>
+            <span id="progressText">0</span>
+        </div>
+
+        <progress id="examProgress" max="100" value="0"></progress>
+    </section>
+
+    <div class="row g-4">
+        <div class="col-lg-8">
+
+            <form method="POST" id="examForm">
+                {% csrf_token %}
+
+                <section class="panel">
+                    <div class="d-flex justify-content-between align-items-center mb-4">
+                        <span id="questionLabel" class="muted"></span>
+
+                        <button type="button" id="reviewBtn" class="btn btn-outline-warning btn-sm">
+                            Mark for Review
+                        </button>
+                    </div>
+
+                    {% for q in questions %}
+
+                    <div class="question" data-id="{{ q.id }}">
+                        <span class="badge bg-primary">
+                            {{ q.get_question_type_display }}
+                        </span>
+
+                        <span class="muted small ms-2">
+                            {{ q.marks }} Mark(s)
+                        </span>
+
+                        <div class="question-text my-3">
+                            <strong>Q{{ forloop.counter }}.</strong> {{ q.text }}
+                        </div>
+
+                        <label class="option">
+                            <input type="radio" name="q{{ q.id }}" value="a"
+                            {% if q.saved_option == 'a' %}checked{% endif %}>
+                            A. {{ q.option_a }}
+                        </label>
+
+                        <label class="option">
+                            <input type="radio" name="q{{ q.id }}" value="b"
+                            {% if q.saved_option == 'b' %}checked{% endif %}>
+                            B. {{ q.option_b }}
+                        </label>
+
+                        {% if q.question_type != 'true_false' %}
+
+                        <label class="option">
+                            <input type="radio" name="q{{ q.id }}" value="c"
+                            {% if q.saved_option == 'c' %}checked{% endif %}>
+                            C. {{ q.option_c }}
+                        </label>
+
+                        <label class="option">
+                            <input type="radio" name="q{{ q.id }}" value="d"
+                            {% if q.saved_option == 'd' %}checked{% endif %}>
+                            D. {{ q.option_d }}
+                        </label>
+
+                        {% endif %}
+                    </div>
+
+                    {% empty %}
+                        <p class="muted">No questions available.</p>
+                    {% endfor %}
+
+                    <div class="d-flex justify-content-between flex-wrap gap-2 mt-4">
+                        <button type="button" id="prevBtn" class="btn btn-outline-light">
+                            Previous
+                        </button>
+
+                        <button type="button" id="clearBtn" class="btn btn-outline-danger">
+                            Clear Answer
+                        </button>
+
+                        <button type="button" id="nextBtn" class="btn btn-primary">
+                            Next
+                        </button>
+                    </div>
+
+                    <p id="saveStatus" class="muted small mt-3 mb-0" role="status">
+                        Auto-save ready
+                    </p>
+                </section>
+
+                <section class="panel">
+                    <button type="submit" id="submitBtn" class="btn btn-success w-100 py-3">
+                        Submit Examination
+                    </button>
+                </section>
+            </form>
+        </div>
+
+        <div class="col-lg-4">
+
+            <section class="panel">
+                <h6>
+                    <i class="bi bi-camera-video"></i> Live AI Proctoring
+                </h6>
+
+                <div class="video-wrap">
+                    <video id="webcam" autoplay muted playsinline></video>
+                    <canvas id="faceCanvas"></canvas>
+                </div>
+
+                <div id="camAlert"></div>
+
+                <p id="proctorStatus" class="mt-3">
+                    Initializing monitoring...
+                </p>
+
+                <p id="faceCount" class="muted small">Faces: 0</p>
+
+                <progress id="riskBar" max="100" value="0"></progress>
+
+                <p class="muted small mt-2">
+                    Activity Indicator |
+                    Events: <span id="alertCount">0</span>
+                </p>
+
+                <small class="muted">
+                    Automated alerts require human review.
+                </small>
+            </section>
+
+            <section class="panel">
+                <h6>
+                    <i class="bi bi-grid"></i> Question Navigator
+                </h6>
+
+                <div id="questionGrid" class="question-grid mt-3"></div>
+
+                <hr>
+
+                <p class="text-success">
+                    Answered: <span id="answeredCount">0</span>
+                </p>
+
+                <p class="muted">
+                    Unanswered: <span id="unansweredCount">0</span>
+                </p>
+
+                <p class="text-warning mb-0">
+                    Review: <span id="reviewCount">0</span>
+                </p>
+            </section>
+
+            <section class="panel">
+                <h6>Exam Instructions</h6>
+
+                <ul class="muted small mb-0">
+                    <li>Keep your face visible.</li>
+                    <li>Avoid switching browser tabs.</li>
+                    <li>Do not copy or paste answers.</li>
+                    <li>Camera and shared-screen activity may be captured for review.</li>
+                    <li>Submit before the timer expires.</li>
+                </ul>
+            </section>
+
+        </div>
+    </div>
+</main>
+
+<script>
+    const LOG_URL = "{% url 'log_event' %}";
+    const CSRF_TOKEN = "{{ csrf_token }}";
+    const EXAM_ID = "{{ exam.id }}";
+    const ATTEMPT_ID = "{{ attempt.id }}";
+    const SAVE_URL = "{% url 'save_answer' %}";
+</script>
+
+<script src="{% static 'js/proctor.js' %}"></script>
+
+<script>
+    const $ = id => document.getElementById(id);
+    const form = $("examForm");
+    const questions = [...document.querySelectorAll(".question")];
+
+    const storageKey = "proctoriq_" + ATTEMPT_ID;
+
+    const reviewed = new Set(
+        JSON.parse(sessionStorage.getItem(storageKey + "_reviews") || "[]")
+    );
+
+    const unsaved = new Map(
+        JSON.parse(sessionStorage.getItem(storageKey + "_pending") || "[]")
+    );
+
+    let current = 0;
+    let saving = false;
+    let finalSubmitting = false;
+
+    const deadline = Date.now() +
+        Number("{{ deadline_ms }}") - Number("{{ server_now_ms }}");
+
+
+    questions.forEach((q, i) => {
+        const btn = document.createElement("button");
+
+        btn.type = "button";
+        btn.className = "question-number";
+        btn.textContent = i + 1;
+        btn.onclick = () => showQuestion(i);
+
+        $("questionGrid").appendChild(btn);
+
+        if (unsaved.has(q.dataset.id)) {
+            q.querySelectorAll("input").forEach(input => {
+                input.checked = input.value === unsaved.get(q.dataset.id);
+            });
+        }
+    });
+
+
+    function showQuestion(i) {
+        if (i < 0 || i >= questions.length) return;
+
+        current = i;
+
+        questions.forEach((q, n) => {
+            q.classList.toggle("active", n === i);
+        });
+
+        $("questionLabel").textContent = `Question ${i + 1} of ${questions.length}`;
+        $("prevBtn").disabled = i === 0;
+        $("nextBtn").disabled = i === questions.length - 1;
+
+        updateStatus();
+    }
+
+
+    function updateStatus() {
+        let answered = 0;
+
+        questions.forEach((q, i) => {
+            const selected = q.querySelector("input:checked");
+            const btn = $("questionGrid").children[i];
+
+            btn.classList.toggle("answered", !!selected);
+            btn.classList.toggle("review", reviewed.has(i));
+            btn.classList.toggle("current", i === current);
+
+            if (selected) answered++;
+        });
+
+        $("answeredCount").textContent = answered;
+        $("unansweredCount").textContent = questions.length - answered;
+        $("reviewCount").textContent = reviewed.size;
+        $("progressText").textContent = `${answered}/${questions.length}`;
+
+        $("examProgress").value = questions.length
+            ? answered / questions.length * 100 : 0;
+
+        $("reviewBtn").textContent = reviewed.has(current)
+            ? "Remove Review" : "Mark for Review";
+
+        sessionStorage.setItem(
+            storageKey + "_reviews",
+            JSON.stringify([...reviewed])
+        );
+    }
+
+
+    function storePending() {
+        sessionStorage.setItem(
+            storageKey + "_pending",
+            JSON.stringify([...unsaved])
+        );
+    }
+
+
+    function saveAnswer(question) {
+        if (finalSubmitting || Date.now() >= deadline) return;
+
+        const id = question.dataset.id;
+        const selected = question.querySelector("input:checked")?.value || "";
+
+        unsaved.set(id, selected);
+
+        storePending();
+        flushAnswers();
+    }
+
+
+    async function flushAnswers() {
+        if (
+            saving ||
+            finalSubmitting ||
+            Date.now() >= deadline ||
+            !unsaved.size
+        ) return;
+
+        if (!navigator.onLine) {
+            $("saveStatus").textContent = "Offline — answers saved temporarily";
+            return;
+        }
+
+        saving = true;
+        $("saveStatus").textContent = "Saving answers...";
+
+        try {
+            for (const [id, selected] of [...unsaved]) {
+                if (finalSubmitting || Date.now() >= deadline) break;
+
+                const body = new FormData();
+
+                body.append("attempt_id", ATTEMPT_ID);
+                body.append("question_id", id);
+                body.append("selected_option", selected);
+
+                const response = await fetch(SAVE_URL, {
+                    method: "POST",
+                    headers: {
+                        "X-CSRFToken": CSRF_TOKEN
+                    },
+                    body,
+                    signal: AbortSignal.timeout(10000)
+                });
+
+                if (!response.ok || response.redirected) {
+                    throw new Error("Save failed");
+                }
+
+                const data = await response.json();
+
+                if (data.status !== "saved") {
+                    throw new Error("Save failed");
+                }
+
+                if (unsaved.get(id) === selected) {
+                    unsaved.delete(id);
+                }
+
+                storePending();
+            }
+
+            $("saveStatus").textContent = unsaved.size
+                ? "Answers pending..."
+                : "All answers saved";
+
+        } catch {
+            $("saveStatus").textContent = "Connection problem. Retrying...";
+
+        } finally {
+            saving = false;
+        }
+    }
+
+
+    form.addEventListener("change", e => {
+        const question = e.target.closest(".question");
+
+        if (question) saveAnswer(question);
+
+        updateStatus();
+    });
+
+
+    $("prevBtn").onclick = () => showQuestion(current - 1);
+    $("nextBtn").onclick = () => showQuestion(current + 1);
+
+
+    $("reviewBtn").onclick = () => {
+        if (!questions.length) return;
+
+        if (reviewed.has(current)) {
+            reviewed.delete(current);
+        } else {
+            reviewed.add(current);
+        }
+
+        updateStatus();
+    };
+
+
+    $("clearBtn").onclick = () => {
+        const question = questions[current];
+
+        if (!question) return;
+
+        question.querySelectorAll("input").forEach(input => {
+            input.checked = false;
+        });
+
+        saveAnswer(question);
+        updateStatus();
+    };
+
+
+    function submitExam() {
+        if (finalSubmitting) return;
+
+        if (!navigator.onLine) {
+            $("saveStatus").textContent = "Internet disconnected. Reconnect to submit.";
+
+            if (Date.now() >= deadline) {
+                form.inert = true;
+                stopProctoring();
+            }
+
+            return;
+        }
+
+        finalSubmitting = true;
+        submitting = true;
+
+        stopProctoring();
+
+        clearInterval(timerInterval);
+        clearInterval(retryInterval);
+
+        $("submitBtn").disabled = true;
+        $("submitBtn").textContent = "Submitting...";
+
+        HTMLFormElement.prototype.submit.call(form);
+    }
+
+
+    form.addEventListener("submit", e => {
+        e.preventDefault();
+
+        if (confirm("Are you sure you want to submit?")) {
+            submitExam();
+        }
+    });
+
+
+    function updateTimer() {
+        const seconds = Math.max(
+            0, Math.ceil((deadline - Date.now()) / 1000)
+        );
+
+        $("timer").textContent =
+            String(Math.floor(seconds / 60)).padStart(2, "0") + ":" +
+            String(seconds % 60).padStart(2, "0");
+
+        $("timer").classList.toggle("text-danger", seconds <= 60);
+
+        if (seconds === 0) {
+            submitExam();
+        }
+    }
+
+
+    window.addEventListener("online", flushAnswers);
+
+    const retryInterval = setInterval(flushAnswers, 5000);
+    const timerInterval = setInterval(updateTimer, 1000);
+
+    if (questions.length) {
+        showQuestion(0);
+    } else {
+        $("submitBtn").disabled = true;
+        $("prevBtn").disabled = true;
+        $("nextBtn").disabled = true;
+    }
+
+    flushAnswers();
+    updateTimer();
+</script>
+
+<script type="module">
+    import {
+        FaceLandmarker,
+        FilesetResolver
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+    const video = $("webcam");
+    const canvas = $("faceCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let since = 0;
+    let previous = "";
+    let counted = false;
+    let risk = 0;
+    let baseline = [];
+    let lastTime = -1;
+
+    const mid = (a, b) => ({
+        x: (a.x + b.x) / 2,
+        y: (a.y + b.y) / 2
+    });
+
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+    try {
+        const vision = await FilesetResolver.forVisionTasks(
+            "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+
+        const detector = await FaceLandmarker.createFromOptions(vision, {
+            baseOptions: {
+                modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+            },
+            runningMode: "VIDEO",
+            numFaces: 2
+        });
+
+        setInterval(() => {
+            if (finalSubmitting) return;
+
+            if (video.readyState < 2) {
+                $("proctorStatus").textContent = "Camera unavailable";
+                return;
+            }
+
+            if (video.currentTime === lastTime) return;
+
+            lastTime = video.currentTime;
+
+            const faces = detector.detectForVideo(
+                video, performance.now()
+            ).faceLandmarks;
+
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            let msg = "";
+            let event = "";
+            let hold = 1500;
+
+            if (!faces.length) {
+                msg = "NO FACE";
+                event = "face_absent";
+
+            } else if (faces.length > 1) {
+                msg = "MULTIPLE FACES";
+                event = "multiple_faces";
+
+            } else {
+                const lm = faces[0];
+
+                const r = mid(lm[33], lm[133]);
+                const l = mid(lm[362], lm[263]);
+                const nose = lm[1];
+                const mouth = lm[13];
+
+                const yaw = (nose.x - (r.x + l.x) / 2) /
+                    Math.max(Math.abs(l.x - r.x), 0.0001);
+
+                const eyeY = (r.y + l.y) / 2;
+
+                const pitch = (nose.y - eyeY) /
+                    (mouth.y - eyeY || 0.0001);
+
+                if (baseline.length < 10) baseline.push(pitch);
+
+                const normal = baseline.reduce((a, b) => a + b, 0) /
+                    baseline.length;
+
+                if (Math.abs(yaw) > 0.60) {
+                    msg = "LOOKING AWAY";
+                } else if (pitch - normal > 0.30) {
+                    msg = "HEAD DOWN";
+                }
+
+                if (!msg && lm.length >= 478) {
+                    const gR = (lm[468].x - lm[33].x) /
+                        (lm[133].x - lm[33].x || 0.0001);
+
+                    const gL = (lm[473].x - lm[362].x) /
+                        (lm[263].x - lm[362].x || 0.0001);
+
+                    const gaze = (gR + gL) / 2 - 0.5;
+
+                    const openR = dist(lm[159], lm[145]) /
+                        Math.max(dist(lm[33], lm[133]), 0.0001);
+
+                    const openL = dist(lm[386], lm[374]) /
+                        Math.max(dist(lm[362], lm[263]), 0.0001);
+
+                    if ((openR + openL) / 2 > 0.15 &&
+                        Math.abs(gaze) > 0.22) {
+
+                        msg = "EYES AWAY";
+                        hold = 2000;
+                    }
+                }
+
+                if (msg) event = "looking_away";
+            }
+
+            if (!msg || msg !== previous) {
+                since = Date.now();
+                counted = false;
+            }
+
+            previous = msg;
+
+            const flagged = msg && Date.now() - since >= hold;
+
+            if (flagged && !counted) {
+                counted = true;
+                logEvent(event);
+            }
+
+            risk = Math.max(0, Math.min(100, risk + (msg ? 2 : -1)));
+
+            const color = flagged ? "#ef4444" : msg ? "#f59e0b" : "#22c55e";
+
+            const status = $("proctorStatus");
+
+            status.textContent = msg || "STATUS: NORMAL";
+
+            status.className = flagged
+                ? "mt-3 text-danger"
+                : msg
+                ? "mt-3 text-warning"
+                : "mt-3 text-success";
+
+            $("faceCount").textContent = "Faces: " + faces.length;
+            $("alertCount").textContent = warnings;
+            $("riskBar").value = risk;
+
+            faces.forEach(lm => {
+                const xs = lm.map(p => p.x * canvas.width);
+                const ys = lm.map(p => p.y * canvas.height);
+
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 3;
+
+                ctx.strokeRect(
+                    Math.min(...xs),
+                    Math.min(...ys),
+                    Math.max(...xs) - Math.min(...xs),
+                    Math.max(...ys) - Math.min(...ys)
+                );
+            });
+
+        }, 100);
+
+    } catch (error) {
+        $("proctorStatus").textContent = "AI monitoring unavailable";
+        console.error(error);
+    }
+</script>
+
+</body>
+</html>

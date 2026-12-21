@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Exam Result | ProctorIQ</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+
+    <style>
+        body {
+            background: #0f172a;
+            color: #f8fafc;
+            font-family: Arial, sans-serif;
+        }
+
+        .navbar {
+            background: #1e293b;
+            border-bottom: 1px solid #334155;
+        }
+
+        .brand {
+            color: #60a5fa;
+            font-size: 24px;
+            font-weight: bold;
+        }
+
+        main {
+            max-width: 1100px;
+            margin: 30px auto;
+            padding: 0 16px;
+        }
+
+        .panel {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 20px;
+        }
+
+        .score-panel {
+            background: linear-gradient(120deg, #1e3a8a, #2563eb);
+            border-radius: 14px;
+            padding: 30px;
+            text-align: center;
+            margin-bottom: 24px;
+        }
+
+        .score {
+            font-size: 48px;
+            font-weight: bold;
+        }
+
+        .muted {
+            color: #94a3b8;
+        }
+
+        .stat-value {
+            font-size: 30px;
+            font-weight: bold;
+        }
+
+        .answer {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-left: 4px solid #64748b;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 16px;
+        }
+
+        .answer.correct {
+            border-left-color: #22c55e;
+        }
+
+        .answer.incorrect {
+            border-left-color: #ef4444;
+        }
+
+        .option {
+            background: #0f172a;
+            padding: 10px 14px;
+            border: 1px solid #334155;
+            border-radius: 7px;
+            margin-bottom: 8px;
+        }
+
+        .correct-option {
+            background: #14532d;
+            border-color: #22c55e;
+            color: #bbf7d0;
+        }
+
+        .wrong-option {
+            background: #450a0a;
+            border-color: #ef4444;
+            color: #fecaca;
+        }
+
+        .explanation {
+            background: #172554;
+            border-left: 3px solid #60a5fa;
+            border-radius: 6px;
+            padding: 14px;
+            margin-top: 16px;
+        }
+
+        progress {
+            width: 100%;
+            height: 12px;
+            accent-color: #22c55e;
+        }
+
+        @media (max-width: 576px) {
+            .panel, .score-panel, .answer {
+                padding: 16px;
+            }
+
+            .score {
+                font-size: 36px;
+            }
+
+            .brand {
+                font-size: 20px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<nav class="navbar px-3 px-md-4 py-3">
+    <span class="brand">
+        <i class="bi bi-shield-check"></i> ProctorIQ
+    </span>
+
+    <a href="{% url 'dashboard' %}" class="btn btn-outline-light btn-sm">
+        Dashboard
+    </a>
+</nav>
+
+<main>
+
+    <section class="score-panel">
+        <i class="bi bi-trophy fs-1"></i>
+
+        <h3 class="mt-3">{{ attempt.exam.title }}</h3>
+
+        <p>Examination Completed</p>
+
+        <div class="score">
+            {{ attempt.score }} / {{ total }}
+        </div>
+
+        <h4>{{ percentage }}%</h4>
+
+        <p class="mb-0">
+            {{ attempt.end_time|date:"d M Y, h:i A" }}
+        </p>
+    </section>
+
+    <div class="row g-3">
+        <div class="col-6 col-md-3">
+            <div class="panel text-center">
+                <i class="bi bi-check-circle text-success fs-3"></i>
+                <div class="stat-value text-success">{{ correct }}</div>
+                <span class="muted">Correct</span>
+            </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+            <div class="panel text-center">
+                <i class="bi bi-x-circle text-danger fs-3"></i>
+                <div class="stat-value text-danger">{{ incorrect }}</div>
+                <span class="muted">Incorrect</span>
+            </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+            <div class="panel text-center">
+                <i class="bi bi-dash-circle text-warning fs-3"></i>
+                <div class="stat-value text-warning">{{ unattempted }}</div>
+                <span class="muted">Unattempted</span>
+            </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+            <div class="panel text-center">
+                <i class="bi bi-bar-chart text-info fs-3"></i>
+                <div class="stat-value text-info">{{ percentage }}%</div>
+                <span class="muted">Score Percentage</span>
+            </div>
+        </div>
+    </div>
+
+    <section class="panel">
+        <h5>Performance Overview</h5>
+
+        <div class="d-flex justify-content-between mt-3">
+            <span>Overall Score</span>
+            <strong>{{ percentage }}%</strong>
+        </div>
+
+        <progress max="100" value="{{ percentage }}"></progress>
+
+        <p class="muted mt-3 mb-0">
+            {% if percentage >= 80 %}
+                Excellent performance! Keep practicing.
+            {% elif percentage >= 60 %}
+                Good performance. Review your incorrect answers.
+            {% elif percentage >= 40 %}
+                More practice is recommended.
+            {% else %}
+                Revise the topic and strengthen your fundamentals.
+            {% endif %}
+        </p>
+    </section>
+
+    {% if can_review %}
+
+    <section>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <h4 class="mb-0">Question-wise Answer Analysis</h4>
+
+            <select id="filter" class="form-select w-auto">
+                <option value="all">All Questions</option>
+                <option value="correct">Correct</option>
+                <option value="incorrect">Incorrect</option>
+                <option value="unattempted">Unattempted</option>
+            </select>
+        </div>
+
+        {% for a in answers %}
+
+        <article class="answer {{ a.status }}" data-status="{{ a.status }}">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <span class="muted">Question {{ forloop.counter }}</span>
+
+                {% if a.status == 'correct' %}
+                    <span class="badge bg-success">Correct</span>
+                {% elif a.status == 'incorrect' %}
+                    <span class="badge bg-danger">Incorrect</span>
+                {% else %}
+                    <span class="badge bg-warning text-dark">Unattempted</span>
+                {% endif %}
+            </div>
+
+            <h5 class="my-3">{{ a.question.text }}</h5>
+
+            <div class="option {% if a.question.correct_option == 'a' %}correct-option{% elif a.selected_option == 'a' %}wrong-option{% endif %}">
+                A. {{ a.question.option_a }}
+            </div>
+
+            <div class="option {% if a.question.correct_option == 'b' %}correct-option{% elif a.selected_option == 'b' %}wrong-option{% endif %}">
+                B. {{ a.question.option_b }}
+            </div>
+
+            {% if a.question.question_type != 'true_false' %}
+
+            <div class="option {% if a.question.correct_option == 'c' %}correct-option{% elif a.selected_option == 'c' %}wrong-option{% endif %}">
+                C. {{ a.question.option_c }}
+            </div>
+
+            <div class="option {% if a.question.correct_option == 'd' %}correct-option{% elif a.selected_option == 'd' %}wrong-option{% endif %}">
+                D. {{ a.question.option_d }}
+            </div>
+
+            {% endif %}
+
+            <p class="mt-3 mb-1">
+                <strong>Your Answer:</strong> {{ a.selected_text }}
+            </p>
+
+            <p class="text-success mb-0">
+                <strong>Correct Answer:</strong> {{ a.correct_text }}
+            </p>
+
+            <div class="explanation">
+                <strong>
+                    <i class="bi bi-lightbulb"></i> Explanation
+                </strong>
+
+                <p class="mb-0 mt-2">
+                    {{ a.question.explanation|default:"Explanation unavailable." }}
+                </p>
+            </div>
+        </article>
+
+        {% empty %}
+            <p class="muted">No questions available.</p>
+        {% endfor %}
+
+    </section>
+
+    {% else %}
+
+        <section class="panel">
+            <h5>Answer Review</h5>
+            <p class="muted mb-0">
+                Correct answers and explanations will be available after the official examination closes.
+            </p>
+        </section>
+
+    {% endif %}
+
+    <div class="d-flex flex-wrap justify-content-center gap-3 my-4">
+        <a href="{% url 'dashboard' %}" class="btn btn-outline-light">
+            Back to Dashboard
+        </a>
+
+        <a href="{% url 'create_exam' %}" class="btn btn-primary">
+            <i class="bi bi-stars"></i> Generate New Exam
+        </a>
+    </div>
+
+</main>
+
+<script>
+    const filter = document.getElementById("filter");
+
+    if (filter) {
+        filter.addEventListener("change", function () {
+            document.querySelectorAll(".answer").forEach(card => {
+                card.hidden = this.value !== "all" &&
+                    card.dataset.status !== this.value;
+            });
+        });
+    }
+</script>
+
+</body>
+</html>

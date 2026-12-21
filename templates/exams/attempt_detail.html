@@ -1,0 +1,308 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Activity | ProctorIQ</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+
+    <style>
+        body {
+            background: #0f172a;
+            color: #f8fafc;
+            font-family: Arial, sans-serif;
+        }
+
+        .navbar {
+            background: #1e293b;
+            border-bottom: 1px solid #334155;
+        }
+
+        .brand {
+            color: #60a5fa;
+            font-size: 25px;
+            font-weight: bold;
+        }
+
+        main {
+            max-width: 1200px;
+            margin: 30px auto;
+            padding: 0 16px;
+        }
+
+        .panel {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 22px;
+            margin-bottom: 20px;
+        }
+
+        .muted {
+            color: #94a3b8;
+        }
+
+        .stat {
+            font-size: 28px;
+            font-weight: bold;
+        }
+
+        .event-card {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 16px;
+            height: 100%;
+        }
+
+        .screenshot {
+            width: 100%;
+            aspect-ratio: 16 / 10;
+            object-fit: contain;
+            background: #020617;
+            border-radius: 8px;
+            margin-top: 12px;
+        }
+
+        .form-select {
+            background-color: #0f172a;
+            color: #f8fafc;
+            border-color: #475569;
+            color-scheme: dark;
+        }
+
+        .form-select:focus {
+            background-color: #0f172a;
+            color: white;
+            border-color: #60a5fa;
+        }
+
+        .modal-content {
+            background: #1e293b;
+            color: white;
+        }
+
+        .preview-image {
+            width: 100%;
+            max-height: 80vh;
+            object-fit: contain;
+        }
+
+        @media (max-width: 576px) {
+            .panel {
+                padding: 16px;
+            }
+
+            .brand {
+                font-size: 20px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<nav class="navbar px-3 px-md-4 py-3">
+    <span class="brand">
+        <i class="bi bi-shield-check"></i> ProctorIQ
+    </span>
+
+    <a href="{% url 'report' %}" class="btn btn-outline-light btn-sm">
+        <i class="bi bi-arrow-left"></i> Dashboard
+    </a>
+</nav>
+
+<main>
+
+    <section class="panel">
+        <h3>Student Activity Report</h3>
+
+        <p class="muted mb-1">
+            Student: {{ attempt.student.username }}
+        </p>
+
+        <p class="muted mb-1">
+            Examination: {{ attempt.exam.title }}
+        </p>
+
+        <p class="muted mb-0">
+            Started: {{ attempt.start_time|date:"d M Y, h:i A" }}
+        </p>
+    </section>
+
+    <div class="row g-3">
+
+        <div class="col-6 col-md-4">
+            <div class="panel">
+                <span class="muted">Score</span>
+                <div class="stat text-info">
+                    {% if attempt.is_submitted %}
+                        {{ attempt.score }}
+                    {% else %}
+                        Pending
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-md-4">
+            <div class="panel">
+                <span class="muted">Recorded Events</span>
+                <div class="stat text-warning">{{ events|length }}</div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="panel">
+                <span class="muted">Submission Status</span>
+
+                <div class="mt-2">
+                    {% if attempt.is_submitted %}
+                        <span class="badge bg-success">Completed</span>
+                    {% else %}
+                        <span class="badge bg-warning text-dark">Not Submitted</span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
+
+        <h4 class="mb-0">Activity Evidence</h4>
+
+        <select id="eventFilter" class="form-select w-auto">
+            <option value="all">All Events</option>
+            <option value="screen">Screen Captures</option>
+            <option value="webcam">Webcam Captures</option>
+            <option value="tab_switch">Tab Switching</option>
+            <option value="face_absent">Face Absent</option>
+            <option value="multiple_faces">Multiple Faces</option>
+            <option value="looking_away">Looking Away</option>
+            <option value="copy_paste">Copy / Paste</option>
+            <option value="fullscreen_exit">Fullscreen Exit</option>
+        </select>
+
+    </div>
+
+    <div class="row g-3">
+
+        {% for e in events %}
+
+        <div class="col-md-6 col-xl-4 event-item"
+             data-type="{{ e.event_type }}"
+             data-source="{{ e.screenshot_type }}">
+
+            <article class="event-card">
+
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <strong>{{ e.get_event_type_display }}</strong>
+
+                    {% if e.screenshot_type == 'screen' %}
+                        <span class="badge bg-info text-dark">Screen</span>
+                    {% elif e.screenshot_type == 'webcam' %}
+                        <span class="badge bg-primary">Webcam</span>
+                    {% endif %}
+                </div>
+
+                <p class="muted small mt-2">
+                    <i class="bi bi-clock"></i>
+                    {{ e.timestamp|date:"d M Y, h:i:s A" }}
+                </p>
+
+                {% if e.screenshot %}
+
+                    <img src="{% url 'event_screenshot' e.id %}"
+                         class="screenshot"
+                         alt="Recorded activity screenshot"
+                         loading="lazy">
+
+                    <button type="button"
+                            class="btn btn-outline-info btn-sm w-100 mt-3 preview-btn"
+                            data-image="{% url 'event_screenshot' e.id %}">
+                        <i class="bi bi-arrows-fullscreen"></i>
+                        View Screenshot
+                    </button>
+
+                {% else %}
+
+                    <p class="muted small mb-0">
+                        No screenshot available.
+                    </p>
+
+                {% endif %}
+
+            </article>
+        </div>
+
+        {% empty %}
+
+            <div class="col-12">
+                <div class="panel text-center">
+                    <i class="bi bi-check-circle text-success fs-1"></i>
+                    <p class="mt-3 mb-0">No suspicious activity recorded.</p>
+                </div>
+            </div>
+
+        {% endfor %}
+
+    </div>
+
+    <p class="muted small mt-4">
+        Recorded activity must be reviewed by an administrator.
+        Automated alerts are not definitive proof of cheating.
+    </p>
+
+</main>
+
+<div class="modal fade" id="imageModal" tabindex="-1">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content">
+
+            <div class="modal-header">
+                <h5 class="modal-title">Activity Screenshot</h5>
+
+                <button type="button" class="btn-close btn-close-white"
+                        data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <div class="modal-body">
+                <img id="previewImage" class="preview-image"
+                     alt="Activity screenshot preview">
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+    document.getElementById("eventFilter").addEventListener("change", function () {
+        const value = this.value;
+
+        document.querySelectorAll(".event-item").forEach(card => {
+            card.hidden = value !== "all" &&
+                card.dataset.type !== value &&
+                card.dataset.source !== value;
+        });
+    });
+
+    const modal = new bootstrap.Modal(
+        document.getElementById("imageModal")
+    );
+
+    document.querySelectorAll(".preview-btn").forEach(btn => {
+        btn.addEventListener("click", function () {
+            document.getElementById("previewImage").src = this.dataset.image;
+            modal.show();
+        });
+    });
+</script>
+
+</body>
+</html>
