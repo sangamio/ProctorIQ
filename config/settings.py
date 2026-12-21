@@ -154,7 +154,11 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
-ALLOWED_HOSTS = ['localhost', '127.0.0.1']
+ALLOWED_HOSTS = [
+    'localhost',
+    '127.0.0.1',
+    'proctoriq-production.up.railway.app',
+]
 
 RAILWAY_DOMAIN = os.getenv('RAILWAY_PUBLIC_DOMAIN')
 
