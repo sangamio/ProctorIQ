@@ -94,10 +94,7 @@ def login_view(request):
         else:
             login(request, user)
 
-            if user.is_superuser:
-                return redirect('/admin/')
-
-            elif user.is_staff:
+            if user.is_staff:
                 return redirect('report')
 
             return redirect('dashboard')
