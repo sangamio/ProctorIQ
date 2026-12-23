@@ -33,56 +33,96 @@ document.addEventListener("DOMContentLoaded", () => {
 
     video.parentElement.after(notice, btn);
 
-    btn.onclick = async () => {
+        btn.onclick = async () => {
         btn.disabled = true;
 
         try {
-            screenStream = await navigator.mediaDevices.getDisplayMedia({
-                video: true,
-                audio: false
-            });
+            const media = navigator.mediaDevices;
 
-            const track = screenStream.getVideoTracks()[0];
-
-            entireScreen = track.getSettings().displaySurface === "monitor";
-
-            if (!entireScreen) {
-                throw new Error("Please select Entire Screen");
+            if (!media || typeof media.getUserMedia !== "function") {
+                throw new Error("Camera is not supported on this browser");
             }
 
-            screenVideo.srcObject = screenStream;
-            await screenVideo.play();
+            const supportsScreenShare =
+                typeof media.getDisplayMedia === "function";
 
-            cameraStream = await navigator.mediaDevices.getUserMedia({
-                video: true,
+            let track = null;
+
+            if (supportsScreenShare) {
+                screenStream = await media.getDisplayMedia({
+                    video: true,
+                    audio: false
+                });
+
+                track = screenStream.getVideoTracks()[0];
+
+                entireScreen =
+                    track.getSettings().displaySurface === "monitor";
+
+                if (!entireScreen) {
+                    throw new Error("Please select Entire Screen");
+                }
+
+                screenVideo.srcObject = screenStream;
+                await screenVideo.play();
+
+            } else {
+                entireScreen = false;
+            }
+
+            cameraStream = await media.getUserMedia({
+                video: {
+                    facingMode: { ideal: "user" },
+                    width: { ideal: 640 },
+                    height: { ideal: 480 }
+                },
                 audio: false
             });
 
             video.srcObject = cameraStream;
+            await video.play();
 
-            if (submitting || track.readyState !== "live") {
-                throw new Error("Screen sharing unavailable");
+            const cameraTrack = cameraStream.getVideoTracks()[0];
+
+            if (
+                submitting ||
+                Date.now() >= deadline ||
+                cameraTrack.readyState !== "live" ||
+                (track && track.readyState !== "live")
+            ) {
+                throw new Error("Monitoring unavailable");
             }
 
             monitoringStarted = true;
             form.inert = false;
 
             btn.textContent = "Monitoring Active";
-            notice.textContent = "Camera and screen sharing enabled.";
+
+            notice.textContent = supportsScreenShare
+                ? "Camera and screen sharing enabled."
+                : "Camera monitoring enabled. Screen sharing is not supported on this device.";
+
             notice.className = "small text-success mt-3";
 
-            track.onended = () => {
-                monitoringStopped("screen_share_stopped");
-            };
+            if (track) {
+                track.onended = () => {
+                    monitoringStopped("screen_share_stopped");
+                };
+            }
 
-            cameraStream.getVideoTracks()[0].onended = () => {
+            cameraTrack.onended = () => {
                 monitoringStopped("camera_stopped");
             };
 
         } catch (error) {
             stopProctoring();
+
             btn.disabled = false;
-            showAlert(error.message || "Monitoring permission required");
+            form.inert = true;
+
+            showAlert(
+                error.message || "Monitoring permission required"
+            );
         }
     };
 
@@ -143,16 +183,18 @@ async function logEvent(type) {
     data.append("event_type", type);
     data.append("exam_id", EXAM_ID);
 
-    if (type === "tab_switch") {
-        await new Promise(resolve => setTimeout(resolve, 400));
-    }
+    if (type === "tab_switch" && entireScreen) {
+    await new Promise(resolve => setTimeout(resolve, 400));
+}
 
     if (submitting || !monitoringStarted) return;
 
     let source = null;
 
     if (type === "tab_switch") {
-        source = entireScreen ? screenVideo : null;
+        source = entireScreen
+        ? screenVideo
+        : document.getElementById("webcam");
 
     } else if (!["camera_stopped", "screen_share_stopped"].includes(type)) {
         source = document.getElementById("webcam");

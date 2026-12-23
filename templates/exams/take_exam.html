@@ -713,9 +713,9 @@
         });
 
         setInterval(() => {
-            if (finalSubmitting) return;
+            if (finalSubmitting || !monitoringStarted) return;
 
-            if (video.readyState < 2) {
+        if (video.readyState < 2) {
                 $("proctorStatus").textContent = "Camera unavailable";
                 return;
             }
