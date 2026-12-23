@@ -324,20 +324,28 @@ def result(request, attempt_id):
 @transaction.atomic
 def log_event(request):
     if request.user.is_staff:
-        return JsonResponse({'error': 'Access denied'}, status=403)
+        return JsonResponse(
+            {'error': 'Access denied'}, status=403
+        )
 
-    User.objects.select_for_update().get(pk=request.user.pk)
+    User.objects.select_for_update().get(
+        pk=request.user.pk
+    )
 
     event_type = request.POST.get('event_type')
     exam_id = request.POST.get('exam_id', '')
 
     if not exam_id.isascii() or not exam_id.isdigit() or len(exam_id) > 18:
-        return JsonResponse({'error': 'Invalid exam'}, status=400)
+        return JsonResponse(
+            {'error': 'Invalid exam'}, status=400
+        )
 
     if event_type not in dict(CheatingEvent.EVENT_TYPES):
-        return JsonResponse({'error': 'Invalid event'}, status=400)
+        return JsonResponse(
+            {'error': 'Invalid event'}, status=400
+        )
 
-    attempt = ExamAttempt.objects.filter(
+    attempt = ExamAttempt.objects.select_for_update().filter(
         student=request.user,
         exam_id=exam_id,
         is_submitted=False,
@@ -345,16 +353,31 @@ def log_event(request):
     ).order_by('-id').first()
 
     if not attempt:
-        return JsonResponse({'error': 'No active exam'}, status=403)
+        return JsonResponse(
+            {'error': 'No active exam'}, status=403
+        )
+
+    interval = 4 if event_type == 'screen_snapshot' else 2
 
     if attempt.events.filter(
         event_type=event_type,
-        timestamp__gte=timezone.now() - timedelta(seconds=2)
+        timestamp__gte=timezone.now() - timedelta(seconds=interval)
     ).exists():
-        return JsonResponse({'status': 'duplicate ignored'})
+        return JsonResponse(
+            {'status': 'duplicate ignored'}
+        )
 
-    event = CheatingEvent(attempt=attempt, event_type=event_type)
+    event = CheatingEvent(
+        attempt=attempt,
+        event_type=event_type
+    )
+
     shot = request.POST.get('screenshot', '')
+
+    if event_type == 'screen_snapshot' and not shot:
+        return JsonResponse(
+            {'error': 'Screenshot required'}, status=400
+        )
 
     if shot:
         try:
@@ -366,25 +389,50 @@ def log_event(request):
             if header != 'data:image/jpeg;base64':
                 raise ValueError()
 
-            raw = base64.b64decode(encoded, validate=True)
+            raw = base64.b64decode(
+                encoded, validate=True
+            )
 
             with Image.open(BytesIO(raw)) as image:
-                if image.format != 'JPEG' or image.width * image.height > 4000000:
+                if (
+                    image.format != 'JPEG'
+                    or image.width * image.height > 4000000
+                ):
                     raise ValueError()
+
                 image.verify()
 
-            event.screenshot_type = 'screen' if event_type == 'tab_switch' else 'webcam'
+            if timezone.now() >= attempt.deadline:
+                return JsonResponse(
+                    {'error': 'Exam ended'}, status=403
+                )
+
+            if event_type == 'screen_snapshot':
+                event.screenshot_type = 'screen'
+            else:
+                source = request.POST.get('screenshot_type', '')
+
+                event.screenshot_type = (
+                    source if source in ('screen', 'webcam') else ''
+                )
 
             event.screenshot.save(
                 f"{uuid4().hex}.jpg",
-                ContentFile(raw), save=False
+                ContentFile(raw),
+                save=False
             )
 
         except Exception:
-            return JsonResponse({'error': 'Invalid screenshot'}, status=400)
+            return JsonResponse(
+                {'error': 'Invalid screenshot'},
+                status=400
+            )
 
     event.save()
+
     return JsonResponse({'status': 'ok'})
+
+
 
 
 
@@ -401,8 +449,17 @@ def report(request):
             'student', 'exam'
         ).prefetch_related(
             'exam__questions'
-        ).annotate(total=Count('events')).order_by('-start_time')
+        ).annotate(
+    total=Count(
+        'events',
+        filter=~Q(events__event_type='screen_snapshot')
+    ),
+    snapshot_total=Count(
+        'events',
+        filter=Q(events__event_type='screen_snapshot')
     )
+).order_by('-start_time')
+)
 
     now = timezone.now()
 
@@ -763,12 +820,28 @@ def attempt_detail(request, attempt_id):
     if not request.user.is_staff:
         return redirect('dashboard')
 
-    attempt = get_object_or_404(ExamAttempt, id=attempt_id)
+    attempts = ExamAttempt.objects.all()
+
+    if not request.user.is_superuser:
+        attempts = attempts.filter(
+            exam__created_by=request.user
+        )
+
+    attempt = get_object_or_404(
+        attempts, id=attempt_id
+    )
+
     events = attempt.events.all().order_by('timestamp')
 
     return render(request, 'exams/attempt_detail.html', {
         'attempt': attempt,
-        'events': events
+        'events': events,
+        'activity_count': events.exclude(
+            event_type='screen_snapshot'
+        ).count(),
+        'snapshot_count': events.filter(
+            event_type='screen_snapshot'
+        ).count()
     })
 
 
@@ -832,7 +905,11 @@ def event_screenshot(request, event_id):
         return HttpResponseForbidden("Access denied")
 
     event = get_object_or_404(CheatingEvent, id=event_id)
-
+    if (
+        not request.user.is_superuser
+        and event.attempt.exam.created_by_id != request.user.id
+    ):
+        return HttpResponseForbidden("Access denied")
     if not event.screenshot:
         raise Http404("Screenshot unavailable")
 

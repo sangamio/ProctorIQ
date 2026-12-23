@@ -150,14 +150,19 @@
 
         <div class="col-6 col-md-4">
             <div class="panel">
-                <span class="muted">Recorded Events</span>
-                <div class="stat text-warning">{{ events|length }}</div>
+                <span class="muted">Activity Alerts</span>
+                <div class="stat text-warning">{{ activity_count }}</div>
             </div>
         </div>
 
         <div class="col-md-4">
             <div class="panel">
                 <span class="muted">Submission Status</span>
+                <span class="muted">Automatic Screenshots</span>
+
+                    <div class="stat text-info mb-3">
+                        {{ snapshot_count }}
+                    </div>
 
                 <div class="mt-2">
                     {% if attempt.is_submitted %}
@@ -177,6 +182,9 @@
 
         <select id="eventFilter" class="form-select w-auto">
             <option value="all">All Events</option>
+            <option value="screen_snapshot">
+                  Automatic Screenshots
+            </option>
             <option value="screen">Screen Captures</option>
             <option value="webcam">Webcam Captures</option>
             <option value="tab_switch">Tab Switching</option>

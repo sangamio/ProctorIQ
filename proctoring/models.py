@@ -32,15 +32,16 @@ class Answer(models.Model):
 
 class CheatingEvent(models.Model):
     EVENT_TYPES = [
-        ('face_absent', 'Face Absent'),
-        ('multiple_faces', 'Multiple Faces'),
-        ('looking_away', 'Looking Away'),
-        ('tab_switch', 'Tab Switch'),
-        ('fullscreen_exit', 'Fullscreen Exit'),
-        ('copy_paste', 'Copy/Paste'),
-        ('screen_share_stopped', 'Screen Sharing Stopped'),
-        ('camera_stopped', 'Camera Stopped'),
-    ]
+    ('face_absent', 'Face Absent'),
+    ('multiple_faces', 'Multiple Faces'),
+    ('looking_away', 'Looking Away'),
+    ('tab_switch', 'Tab Switch'),
+    ('fullscreen_exit', 'Fullscreen Exit'),
+    ('copy_paste', 'Copy/Paste'),
+    ('screen_share_stopped', 'Screen Sharing Stopped'),
+    ('camera_stopped', 'Camera Stopped'),
+    ('screen_snapshot', 'Screen Snapshot'),
+]
 
     SCREENSHOT_TYPES = [
         ('webcam', 'Webcam'),

@@ -1,19 +1,19 @@
-
 let submitting = false;
 let warnings = 0;
 let screenStream = null;
 let cameraStream = null;
 let monitoringStarted = false;
-let entireScreen = false;
+let screenShared = false;
 let alertTimer;
 let fullscreenEntered = false;
+let screenshotTimer = null;
+let screenshotBusy = false;
 
 const lastEvents = {};
 const screenVideo = document.createElement("video");
 
 screenVideo.muted = true;
 screenVideo.playsInline = true;
-
 
 document.addEventListener("DOMContentLoaded", () => {
     const video = document.getElementById("webcam");
@@ -24,8 +24,9 @@ document.addEventListener("DOMContentLoaded", () => {
     form.inert = true;
 
     notice.className = "small text-warning mt-3";
+
     notice.textContent =
-        "Camera and shared-screen screenshots may be saved for admin review. Close private windows before sharing. The exam timer is running.";
+        "During the exam, screenshots of your shared exam browser window may be saved every 5 seconds for admin review. Camera images may also be saved during activity events. Close private tabs before sharing.";
 
     btn.type = "button";
     btn.className = "btn btn-outline-info w-100 mt-2";
@@ -33,7 +34,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     video.parentElement.after(notice, btn);
 
-        btn.onclick = async () => {
+    btn.onclick = async () => {
         btn.disabled = true;
 
         try {
@@ -56,18 +57,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 track = screenStream.getVideoTracks()[0];
 
-                entireScreen =
-                    track.getSettings().displaySurface === "monitor";
+                screenShared =
+                    track.getSettings().displaySurface === "window";
 
-                if (!entireScreen) {
-                    throw new Error("Please select Entire Screen");
+                if (!screenShared) {
+                    throw new Error(
+                        "Please select your exam browser window"
+                    );
                 }
 
                 screenVideo.srcObject = screenStream;
                 await screenVideo.play();
 
             } else {
-                entireScreen = false;
+                screenShared = false;
             }
 
             cameraStream = await media.getUserMedia({
@@ -96,11 +99,22 @@ document.addEventListener("DOMContentLoaded", () => {
             monitoringStarted = true;
             form.inert = false;
 
+            // Automatic screenshot every 5 seconds
+
+            if (screenShared) {
+                clearInterval(screenshotTimer);
+
+                screenshotTimer = setInterval(
+                    saveScreenSnapshot,
+                    5000
+                );
+            }
+
             btn.textContent = "Monitoring Active";
 
-            notice.textContent = supportsScreenShare
-                ? "Camera and screen sharing enabled."
-                : "Camera monitoring enabled. Screen sharing is not supported on this device.";
+            notice.textContent = screenShared
+                ? "Camera and shared-window screenshot monitoring active."
+                : "Camera monitoring active. Screen sharing is unavailable on this device.";
 
             notice.className = "small text-success mt-3";
 
@@ -137,10 +151,14 @@ document.addEventListener("DOMContentLoaded", () => {
         btn.textContent = "Resume Monitoring";
 
         notice.className = "small text-warning mt-3";
-        notice.textContent = "Monitoring stopped. Enable permissions again.";
+
+        notice.textContent =
+            "Monitoring stopped. Enable permissions again.";
     }
 });
 
+
+// Capture Screenshot
 
 function capture(video) {
     if (!video || video.readyState < 2 || !video.videoWidth) {
@@ -168,8 +186,68 @@ function capture(video) {
 }
 
 
+// Automatic Screen Screenshot
+
+async function saveScreenSnapshot() {
+    if (
+        submitting ||
+        !monitoringStarted ||
+        !screenShared ||
+        screenshotBusy ||
+        Date.now() >= deadline ||
+        screenStream?.getVideoTracks()[0]?.readyState !== "live"
+    ) return;
+
+    const screenshot = capture(screenVideo);
+
+    if (!screenshot) return;
+
+    screenshotBusy = true;
+
+    const data = new FormData();
+
+    data.append("event_type", "screen_snapshot");
+    data.append("exam_id", EXAM_ID);
+    if (screenshot) {
+    data.append("screenshot", screenshot);
+
+    data.append(
+        "screenshot_type",
+        source === screenVideo ? "screen" : "webcam"
+    );
+}
+
+    try {
+        const response = await fetch(LOG_URL, {
+            method: "POST",
+            headers: {
+                "X-CSRFToken": CSRF_TOKEN
+            },
+            body: data
+        });
+
+        if (!response.ok) {
+            throw new Error("Screenshot save failed");
+        }
+
+    } catch (error) {
+        console.error(error);
+
+    } finally {
+        screenshotBusy = false;
+    }
+}
+
+
+// Activity Event Logging
+
 async function logEvent(type) {
-    if (submitting || !monitoringStarted || !type) return;
+    if (
+        submitting ||
+        !monitoringStarted ||
+        !type ||
+        Date.now() >= deadline
+    ) return;
 
     const now = Date.now();
 
@@ -183,20 +261,24 @@ async function logEvent(type) {
     data.append("event_type", type);
     data.append("exam_id", EXAM_ID);
 
-    if (type === "tab_switch" && entireScreen) {
-    await new Promise(resolve => setTimeout(resolve, 400));
-}
+    if (type === "tab_switch" && screenShared) {
+        await new Promise(
+            resolve => setTimeout(resolve, 400)
+        );
+    }
 
     if (submitting || !monitoringStarted) return;
 
     let source = null;
 
     if (type === "tab_switch") {
-        source = entireScreen
-        ? screenVideo
-        : document.getElementById("webcam");
+        source = screenShared
+            ? screenVideo
+            : document.getElementById("webcam");
 
-    } else if (!["camera_stopped", "screen_share_stopped"].includes(type)) {
+    } else if (
+        !["camera_stopped", "screen_share_stopped"].includes(type)
+    ) {
         source = document.getElementById("webcam");
     }
 
@@ -215,9 +297,13 @@ async function logEvent(type) {
             body: data
         });
 
-        if (!response.ok) throw new Error("Logging failed");
+        if (!response.ok) {
+            throw new Error("Logging failed");
+        }
 
-        showAlert(type.replace(/_/g, " ").toUpperCase());
+        showAlert(
+            type.replace(/_/g, " ").toUpperCase()
+        );
 
     } catch (error) {
         console.error(error);
@@ -225,6 +311,8 @@ async function logEvent(type) {
     }
 }
 
+
+// Activity Alert
 
 function showAlert(msg) {
     const box = document.getElementById("camAlert");
@@ -240,12 +328,22 @@ function showAlert(msg) {
 }
 
 
-function stopProctoring() {
-    monitoringStarted = false;
-    entireScreen = false;
+// Stop Monitoring
 
-    screenStream?.getTracks().forEach(track => track.stop());
-    cameraStream?.getTracks().forEach(track => track.stop());
+function stopProctoring() {
+    clearInterval(screenshotTimer);
+    screenshotTimer = null;
+
+    monitoringStarted = false;
+    screenShared = false;
+
+    screenStream?.getTracks().forEach(
+        track => track.stop()
+    );
+
+    cameraStream?.getTracks().forEach(
+        track => track.stop()
+    );
 
     screenStream = null;
     cameraStream = null;
@@ -257,19 +355,28 @@ function stopProctoring() {
 }
 
 
+// Tab Switch Detection
+
 document.addEventListener("visibilitychange", () => {
-    if (document.hidden) logEvent("tab_switch");
+    if (document.hidden) {
+        logEvent("tab_switch");
+    }
 });
 
+
+// Fullscreen Exit Detection
 
 document.addEventListener("fullscreenchange", () => {
     if (document.fullscreenElement) {
         fullscreenEntered = true;
+
     } else if (fullscreenEntered) {
         logEvent("fullscreen_exit");
     }
 });
 
+
+// Copy Paste Detection
 
 ["copy", "paste"].forEach(type => {
     document.addEventListener(type, e => {
@@ -281,9 +388,15 @@ document.addEventListener("fullscreenchange", () => {
 });
 
 
+// Disable Right Click
+
 document.addEventListener("contextmenu", e => {
-    if (monitoringStarted) e.preventDefault();
+    if (monitoringStarted) {
+        e.preventDefault();
+    }
 });
 
+
+// Stop Monitoring When Page Closes
 
 window.addEventListener("pagehide", stopProctoring);
